@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+*.tmp
+app/static/*_wm.wav
+app/static/*_atk.wav
+app/static/*_rec.wav
+app/static/_upload.tmp
+experiments/figures/*.png
+datasets/
+*.docx
+*.pdf
+paper_text.txt
+~$*

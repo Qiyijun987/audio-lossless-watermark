@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>音频无损鲁棒水印系统（ALRW）</title>
+<style>
+  :root { --accent:#1a56db; --bg:#f5f7fb; --card:#fff; --line:#e3e8f0; --txt:#1f2430; --muted:#667; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Microsoft YaHei","PingFang SC",sans-serif; background:var(--bg); color:var(--txt); }
+  header { background:linear-gradient(120deg,#1a56db,#3b82f6); color:#fff; padding:28px 24px; }
+  header h1 { margin:0; font-size:22px; font-weight:600; }
+  header p { margin:6px 0 0; opacity:.85; font-size:13px; }
+  .wrap { max-width:1080px; margin:20px auto; padding:0 16px; display:grid; gap:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px 20px; }
+  .card h2 { margin:0 0 4px; font-size:16px; }
+  .card .desc { color:var(--muted); font-size:12px; margin:0 0 14px; }
+  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; }
+  .field { display:flex; flex-direction:column; gap:4px; }
+  .field label { font-size:12px; color:var(--muted); }
+  input[type=text], select { padding:8px 10px; border:1px solid var(--line); border-radius:8px; font-size:13px; }
+  input[type=file] { font-size:12px; }
+  button { background:var(--accent); color:#fff; border:none; padding:9px 16px; border-radius:8px; font-size:13px; cursor:pointer; }
+  button:hover { filter:brightness(1.08); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .result { margin-top:14px; padding:12px; background:#f0f4ff; border-radius:8px; font-size:13px; line-height:1.7; display:none; }
+  .result.show { display:block; }
+  .result b { color:var(--accent); }
+  .tag { display:inline-block; padding:1px 8px; border-radius:10px; font-size:11px; }
+  .tag.ok { background:#d1fae5; color:#065f46; }
+  .tag.warn { background:#fef3c7; color:#92400e; }
+  audio { width:100%; margin-top:8px; }
+  a.dl { color:var(--accent); text-decoration:none; font-size:12px; }
+  .steps { font-size:12px; color:var(--muted); background:#fafbfe; padding:10px 12px; border-radius:8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>音频无损鲁棒水印系统（ALRW）</h1>
+  <p>复现 Li &amp; Xiang, "Audio-lossless robust watermarking against desynchronization attacks", Signal Processing 2022</p>
+</header>
+<div class="wrap">
+
+  <div class="steps">
+    使用流程：<b>① 嵌入</b>上传原始音频得到含水印音频与 Session ID →
+    <b>②（可选）攻击</b>对含水印音频施加攻击 →
+    <b>③ 提取</b>上传（可能被攻击的）水印音频，输入 Session ID，验证水印与无损恢复。
+  </div>
+
+  <div class="card">
+    <h2>① 嵌入水印</h2>
+    <p class="desc">上传 WAV/MP3 音频，输入水印文本（默认 50 bit），生成含水印音频。</p>
+    <div class="row">
+      <div class="field"><label>原始音频</label><input type="file" id="emb_file" accept=".wav,.mp3"></div>
+      <div class="field"><label>水印文本</label><input type="text" id="emb_text" value="ALRW-2022" style="width:180px"></div>
+      <button id="emb_btn" onclick="doEmbed()">嵌入</button>
+    </div>
+    <div class="result" id="emb_result"></div>
+  </div>
+
+  <div class="card">
+    <h2>② 攻击模拟（可选）</h2>
+    <p class="desc">对含水印音频施加攻击，验证鲁棒水印仍可提取。</p>
+    <div class="row">
+      <div class="field"><label>音频</label><input type="file" id="atk_file" accept=".wav,.mp3"></div>
+      <div class="field"><label>攻击类型</label>
+        <select id="atk_type">
+          <option value="gauss">高斯噪声 (dB)</option>
+          <option value="lowpass">低通滤波 (Hz)</option>
+          <option value="tsm_resample">TSM 重采样 (比例)</option>
+          <option value="tsm_pitch">TSM 音高不变 (比例)</option>
+          <option value="tips">TIPS 变调 (比例)</option>
+          <option value="jitter">抖动 (周期)</option>
+          <option value="crop">裁剪 (比例)</option>
+        </select>
+      </div>
+      <div class="field"><label>参数</label><input type="text" id="atk_param" value="40" style="width:80px"></div>
+      <button onclick="doAttack()">攻击</button>
+    </div>
+    <div class="result" id="atk_result"></div>
+  </div>
+
+  <div class="card">
+    <h2>③ 提取水印与恢复</h2>
+    <p class="desc">上传（可能被攻击的）水印音频，输入嵌入时返回的 Session ID。</p>
+    <div class="row">
+      <div class="field"><label>水印音频</label><input type="file" id="ext_file" accept=".wav,.mp3"></div>
+      <div class="field"><label>Session ID</label><input type="text" id="ext_sid" style="width:300px"></div>
+      <button onclick="doExtract()">提取</button>
+    </div>
+    <div class="result" id="ext_result"></div>
+  </div>
+
+</div>
+<script>
+function show(id, html) { const el = document.getElementById(id); el.innerHTML = html; el.classList.add('show'); }
+async function doEmbed() {
+  const f = document.getElementById('emb_file').files[0];
+  if (!f) { alert('请选择音频文件'); return; }
+  const fd = new FormData();
+  fd.append('file', f); fd.append('text', document.getElementById('emb_text').value);
+  const r = await fetch('/api/embed', {method:'POST', body:fd});
+  const j = await r.json();
+  document.getElementById('ext_sid').value = j.session_id || '';
+  show('emb_result', `SNR = <b>${j.snr_db} dB</b>，m=${j.m}，水印长度 ${j.Lw} bit<br>
+    Session ID：<b>${j.session_id}</b>（已自动填入提取区）<br>
+    <audio controls src="${j.watermark_audio}"></audio><br>
+    <a class="dl" href="${j.watermark_audio}" download>下载水印音频</a>`);
+}
+async function doAttack() {
+  const f = document.getElementById('atk_file').files[0];
+  if (!f) { alert('请选择音频文件'); return; }
+  const fd = new FormData();
+  fd.append('file', f); fd.append('atk_type', document.getElementById('atk_type').value);
+  fd.append('param', document.getElementById('atk_param').value);
+  const r = await fetch('/api/attack', {method:'POST', body:fd});
+  const j = await r.json();
+  show('atk_result', `攻击：<b>${j.attack}</b><br>
+    <audio controls src="${j.attack_audio}"></audio><br>
+    <a class="dl" href="${j.attack_audio}" download>下载攻击音频</a>`);
+}
+async function doExtract() {
+  const f = document.getElementById('ext_file').files[0];
+  const sid = document.getElementById('ext_sid').value.trim();
+  if (!f || !sid) { alert('请选择音频并填写 Session ID'); return; }
+  const fd = new FormData();
+  fd.append('file', f); fd.append('session_id', sid);
+  const r = await fetch('/api/extract', {method:'POST', body:fd});
+  const j = await r.json();
+  if (j.error) { show('ext_result', j.error); return; }
+  const tag = j.attacked ? '<span class="tag warn">检测到攻击</span>' : '<span class="tag ok">未受攻击</span>';
+  let rec = '';
+  if (j.recovered_audio) rec = `<br><audio controls src="${j.recovered_audio}"></audio><br><a class="dl" href="${j.recovered_audio}" download>下载恢复音频</a>`;
+  show('ext_result', `${tag} 提取水印：<b>${j.watermark_text}</b>，BER = ${j.ber.toFixed(4)}${rec}`);
+}
+</script>
+</body>
+</html>
